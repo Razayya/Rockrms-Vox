@@ -131,6 +131,27 @@ namespace com.razayya.JourneyTrack.Data
                     {
                         Report( $"Program {groupIndex}/{groups.Count} '{group.Name}': starting" );
 
+                        // A person merge leaves the merged-away profile's enrollment active beside the
+                        // survivor's (Rock merges in a stored procedure, so no save hook sees it). Retire
+                        // the extras every run so each person keeps one active enrollment.
+                        if ( group.RequiresEnrollment )
+                        {
+                            try
+                            {
+                                var retired = RetireDuplicateEnrollments( group.Id );
+                                if ( retired > 0 )
+                                {
+                                    result.Log.Add( $"Program '{group.Name}': retired {retired} duplicate enrollment(s) left by profile merges." );
+                                    Report( $"Program '{group.Name}': retired {retired} duplicate enrollment(s)" );
+                                }
+                            }
+                            catch ( Exception ex )
+                            {
+                                ExceptionLogService.LogException( ex );
+                                result.Errors.Add( $"Group '{group.Name}': retiring duplicate enrollments failed: {ex.Message}" );
+                            }
+                        }
+
                         // Reconcile enrollments from the population spec BEFORE processing,
                         // so the run iterates the freshly-materialized active set.
                         if ( group.RequiresEnrollment && group.AutoEnrollFromPopulation )
@@ -1764,6 +1785,64 @@ namespace com.razayya.JourneyTrack.Data
                 result.Log.Add( $"  Added {result.Added}, Reactivated {result.Reactivated}, Soft-Unenrolled {result.SoftUnenrolled}, ActiveAfter {result.ActiveAfter}" );
             }
             return result;
+        }
+
+        /// <summary>
+        /// Keeps one active enrollment per person in the program: for anyone with more than one
+        /// active row (a person merge moves the old profile's alias, and its enrollment, onto the
+        /// survivor), the lowest Id stays and the rest are soft-unenrolled the same way
+        /// AutoUnenrollOnPopulationLeave does it. The lowest Id is the row the engine writes stage
+        /// status to. ReconcileEnrollments only reactivates a row for a person with no active row,
+        /// so retired extras stay retired. Returns the number of rows retired.
+        /// </summary>
+        public int RetireDuplicateEnrollments( int programId )
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                var activeRows = new JourneyProgramEnrollmentService( rockContext ).Queryable().AsNoTracking()
+                    .Where( e => e.JourneyProgramId == programId && e.IsActive );
+
+                var duplicatedPersonIds = activeRows
+                    .GroupBy( e => e.PersonAlias.PersonId )
+                    .Where( g => g.Count() > 1 )
+                    .Select( g => g.Key )
+                    .ToList();
+
+                if ( duplicatedPersonIds.Count == 0 )
+                {
+                    return 0;
+                }
+
+                var extraIds = new List<int>();
+                int batchSize = 2000;
+                for ( int offset = 0; offset < duplicatedPersonIds.Count; offset += batchSize )
+                {
+                    var personChunk = duplicatedPersonIds.Skip( offset ).Take( batchSize ).ToList();
+                    var rows = activeRows
+                        .Where( e => personChunk.Contains( e.PersonAlias.PersonId ) )
+                        .Select( e => new { e.Id, PersonId = e.PersonAlias.PersonId } )
+                        .ToList();
+                    extraIds.AddRange( rows
+                        .GroupBy( r => r.PersonId )
+                        .SelectMany( g => g.OrderBy( r => r.Id ).Skip( 1 ).Select( r => r.Id ) ) );
+                }
+
+                var nowUtc = RockDateTime.Now;
+                for ( int offset = 0; offset < extraIds.Count; offset += batchSize )
+                {
+                    var chunk = extraIds.Skip( offset ).Take( batchSize ).ToList();
+                    var q = new JourneyProgramEnrollmentService( rockContext ).Queryable()
+                        .Where( e => chunk.Contains( e.Id ) && e.IsActive );
+                    rockContext.BulkUpdate( q, e => new JourneyProgramEnrollment
+                    {
+                        IsActive = false,
+                        UnenrolledDateTime = nowUtc,
+                        ModifiedDateTime = nowUtc
+                    } );
+                }
+
+                return extraIds.Count;
+            }
         }
 
         /// <summary>
