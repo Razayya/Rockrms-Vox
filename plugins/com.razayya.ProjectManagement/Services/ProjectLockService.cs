@@ -16,10 +16,13 @@ namespace com.razayya.ProjectManagement.Services
     /// The rules themselves are worked out by the stored procedure, so the import script and
     /// this code always write the same lock. Rock keeps security in a cache that it only
     /// refreshes when told to, so every change here is followed by a refresh of that project.
+    /// Files attached to a locked project are limited to the same people.
     /// </summary>
     public class ProjectLockService
     {
         public const string ProjectEntityTypeName = "com.blueboxmoon.ProjectManagement.Model.Project";
+
+        public const string AttachmentEntityTypeName = "com.blueboxmoon.ProjectManagement.Model.Attachment";
 
         private static readonly string[] LockActions = { Authorization.VIEW, Authorization.EDIT, "Comment" };
 
@@ -31,9 +34,9 @@ namespace com.razayya.ProjectManagement.Services
         }
 
         /// <summary>
-        /// Brings one project's lock up to date, or every project's when no id is given.
+        /// Brings the lock of one project and its files up to date, or every project's when no id is given.
         /// </summary>
-        /// <returns>The projects whose rules were changed.</returns>
+        /// <returns>The projects whose rules or files were changed.</returns>
         public List<ProjectLockChange> UpdateLocks( int? projectId = null )
         {
             var changes = _rockContext.Database.SqlQuery<ProjectLockChange>(
@@ -48,7 +51,33 @@ namespace com.razayya.ProjectManagement.Services
                 Refresh( entityTypeId, change.ProjectId );
             }
 
+            // Rock reads a file's parent on every request, so there is nothing to refresh for these.
+            changes.AddRange( UpdateFileLocks( projectId ) );
+
             return changes;
+        }
+
+        /// <summary>
+        /// Locks the files of one project, or of every project when no id is given.
+        /// </summary>
+        /// <returns>The projects whose files were changed.</returns>
+        public List<ProjectLockChange> UpdateFileLocks( int? projectId = null )
+        {
+            return _rockContext.Database.SqlQuery<ProjectLockChange>(
+                "EXEC [dbo].[_com_razayya_ProjectManagement_spUpdateProjectFileLocks] @ProjectId",
+                new SqlParameter( "@ProjectId", System.Data.SqlDbType.Int ) { Value = ( object ) projectId ?? DBNull.Value } )
+                .ToList();
+        }
+
+        /// <summary>
+        /// Gets the project an attachment belongs to.
+        /// </summary>
+        public int? GetAttachmentProjectId( int attachmentId )
+        {
+            return _rockContext.Database.SqlQuery<int?>(
+                "SELECT [ProjectId] FROM [dbo].[_com_blueboxmoon_ProjectManagement_Attachment] WHERE [Id] = @AttachmentId",
+                new SqlParameter( "@AttachmentId", attachmentId ) )
+                .FirstOrDefault();
         }
 
         /// <summary>
@@ -115,7 +144,7 @@ namespace com.razayya.ProjectManagement.Services
         }
     }
 
-    /// <summary>One project whose lock was added, changed or removed.</summary>
+    /// <summary>One project whose lock, or whose files' lock, was added, changed or removed.</summary>
     public class ProjectLockChange
     {
         public int ProjectId { get; set; }

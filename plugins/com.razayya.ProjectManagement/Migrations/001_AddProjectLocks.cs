@@ -232,15 +232,17 @@ END
 
             // A saved project covers new projects and a change of type or requester. Assignees are
             // link rows without an entity of their own, so they need the plugin's own trigger.
-            AddTriggerWithLock(
+            LockTriggerHelper.AddTriggerWithLock(
+                this,
                 SystemGuid.AutomationTrigger.PROJECT_SAVED,
                 SystemGuid.AutomationEvent.PROJECT_SAVED_LOCK,
                 "Project Lock - Project Saved",
                 "Updates the project lock when a project is added or changed. Don't turn this off: locked projects would stay open to all staff until the Check Project Locks job runs.",
                 SystemGuid.EntityType.ENTITY_CHANGE_TRIGGER,
-                "SELECT '{\"entityType\":\"' + LOWER( CAST( [Guid] AS NVARCHAR(36) ) ) + '\",\"triggeredOn\":\"3\",\"filterMode\":\"0\"}' FROM [EntityType] WHERE [Name] = 'com.blueboxmoon.ProjectManagement.Model.Project'" );
+                LockTriggerHelper.EntityChangeConfigurationSql( "com.blueboxmoon.ProjectManagement.Model.Project" ) );
 
-            AddTriggerWithLock(
+            LockTriggerHelper.AddTriggerWithLock(
+                this,
                 SystemGuid.AutomationTrigger.PROJECT_ASSIGNEES_CHANGED,
                 SystemGuid.AutomationEvent.PROJECT_ASSIGNEES_CHANGED_LOCK,
                 "Project Lock - Assignees Changed",
@@ -280,33 +282,6 @@ DROP FUNCTION IF EXISTS [dbo].[_com_razayya_ProjectManagement_fnLockedProjectPeo
 DROP FUNCTION IF EXISTS [dbo].[_com_razayya_ProjectManagement_fnLockedProjects];" );
 
             RockMigrationHelper.DeleteAttribute( SystemGuid.Attribute.LOCKED_PROJECT_TYPES );
-        }
-
-        private void AddTriggerWithLock( string triggerGuid, string eventGuid, string name, string description, string triggerComponentGuid, string configurationSql )
-        {
-            Sql( $@"
-DECLARE @TriggerComponentId INT = ( SELECT [Id] FROM [EntityType] WHERE [Guid] = '{triggerComponentGuid}' );
-DECLARE @EventComponentId INT = ( SELECT [Id] FROM [EntityType] WHERE [Guid] = '{SystemGuid.EntityType.LOCK_PROJECT_EVENT}' );
-DECLARE @Configuration NVARCHAR(MAX) = ( {configurationSql} );
-
-IF @TriggerComponentId IS NULL OR @EventComponentId IS NULL OR @Configuration IS NULL
-BEGIN
-    RAISERROR( 'Project locks: the automation parts of Rock or the Project Management plugin were not found.', 16, 1 );
-    RETURN;
-END
-
-IF NOT EXISTS ( SELECT 1 FROM [AutomationTrigger] WHERE [Guid] = '{triggerGuid}' )
-BEGIN
-    INSERT INTO [AutomationTrigger] ( [Name], [Description], [IsActive], [ComponentEntityTypeId], [ComponentConfigurationJson], [CreatedDateTime], [ModifiedDateTime], [Guid] )
-    VALUES ( '{name}', '{description.Replace( "'", "''" )}', 1, @TriggerComponentId, @Configuration, GETDATE(), GETDATE(), '{triggerGuid}' );
-END
-
-IF NOT EXISTS ( SELECT 1 FROM [AutomationEvent] WHERE [Guid] = '{eventGuid}' )
-BEGIN
-    INSERT INTO [AutomationEvent] ( [AutomationTriggerId], [IsActive], [Order], [ComponentEntityTypeId], [ComponentConfigurationJson], [CreatedDateTime], [ModifiedDateTime], [Guid] )
-    SELECT [Id], 1, 0, @EventComponentId, '{{}}', GETDATE(), GETDATE(), '{eventGuid}'
-    FROM [AutomationTrigger] WHERE [Guid] = '{triggerGuid}';
-END" );
         }
     }
 }

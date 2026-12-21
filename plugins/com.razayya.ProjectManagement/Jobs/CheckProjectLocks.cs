@@ -14,7 +14,7 @@ namespace com.razayya.ProjectManagement.Jobs
     /// project this job has to correct is one that was open, or had the wrong people, until now.
     /// </summary>
     [DisplayName( "Check Project Locks" )]
-    [Description( "Finds projects of the Locked Project Types that have no lock, or a lock that doesn't match their requester and assignees, and corrects them." )]
+    [Description( "Finds projects of the Locked Project Types that have no lock, a lock that doesn't match their requester and assignees, or attached files that aren't locked, and corrects them." )]
     public class CheckProjectLocks : RockJob
     {
         public override void Execute()

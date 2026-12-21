@@ -21,12 +21,14 @@ namespace com.razayya.ProjectManagement.SystemGuid
     {
         public const string PROJECT_SAVED = "8E41B3F7-0C6A-4D92-A5B8-27F3C9D1E604";
         public const string PROJECT_ASSIGNEES_CHANGED = "D70A52C6-9E1B-4387-B64F-F18C3A0E7D25";
+        public const string PROJECT_FILE_ATTACHED = "4B7E19C3-5D82-4A6F-90E1-C36A8F2D5B07";
     }
 
     public static class AutomationEvent
     {
         public const string PROJECT_SAVED_LOCK = "31C8F6E9-A274-4B0D-9D51-5E6B80C7F3A2";
         public const string PROJECT_ASSIGNEES_CHANGED_LOCK = "9B25D0E4-71FC-4A68-8E03-C4A7F2B9D816";
+        public const string PROJECT_FILE_ATTACHED_LOCK = "E2086DAF-1C47-4395-B7F8-7D90A4C35E1B";
     }
 
     public static class ServiceJob

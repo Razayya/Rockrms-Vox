@@ -35,6 +35,8 @@
     <Compile Include="Automation\LockProjectEvent.cs" />
     <Compile Include="Jobs\CheckProjectLocks.cs" />
     <Compile Include="Migrations\001_AddProjectLocks.cs" />
+    <Compile Include="Migrations\002_AddProjectFileLocks.cs" />
+    <Compile Include="Migrations\LockTriggerHelper.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Services\ProjectLockService.cs" />
     <Compile Include="SystemGuid\Guids.cs" />
