@@ -1116,6 +1116,38 @@ namespace com.razayya.GroupFinder.Controllers
         #endregion API Calls
 
         #region Internal Methods
+
+        /// <summary>
+        /// The only group attributes whose values these results may return (8768). The caller picks the
+        /// attributes, and the results are public, so anything not listed here is left out.
+        /// </summary>
+        private static readonly HashSet<string> ApprovedAttributeKeys = new HashSet<string>( StringComparer.OrdinalIgnoreCase ) { "Specialties" };
+
+        /// <summary>
+        /// The only group attributes a caller may use as a category or a filter (8768).
+        /// </summary>
+        internal static readonly HashSet<string> ApprovedFilterKeys = new HashSet<string>( StringComparer.OrdinalIgnoreCase ) { "Category", "Specialties" };
+
+        /// <summary>
+        /// Rounds a coordinate to two decimals (roughly half a mile) so it cannot identify a house.
+        /// </summary>
+        /// <param name="coordinate">The latitude or longitude.</param>
+        private static double? RoundCoordinate( double? coordinate )
+        {
+            return coordinate.HasValue ? Math.Round( coordinate.Value, 2, MidpointRounding.AwayFromZero ) : ( double? ) null;
+        }
+
+        /// <summary>
+        /// The straight-line distance in miles between two points.
+        /// </summary>
+        private static double MilesBetween( double latitude1, double longitude1, double latitude2, double longitude2 )
+        {
+            const double toRadians = Math.PI / 180;
+            var a = Math.Pow( Math.Sin( ( latitude2 - latitude1 ) * toRadians / 2 ), 2 )
+                + Math.Cos( latitude1 * toRadians ) * Math.Cos( latitude2 * toRadians ) * Math.Pow( Math.Sin( ( longitude2 - longitude1 ) * toRadians / 2 ), 2 );
+            return 2 * 3958.8 * Math.Asin( Math.Min( 1, Math.Sqrt( a ) ) );
+        }
+
         /// <summary>
         /// Gets the attribute information.
         /// </summary>
@@ -1485,20 +1517,13 @@ namespace com.razayya.GroupFinder.Controllers
                 var location = meetingLocation.Location;
                 if ( location != null )
                 {
-                    locationInfo.LocationId = location.Id;
-                    locationInfo.Name = location.Name;
-                    locationInfo.Street1 = location.Street1;
-                    locationInfo.Street2 = location.Street2;
+                    // 8768: town, state and ZIP only. Many groups meet in homes, and these results are public.
                     locationInfo.City = location.City;
-                    locationInfo.County = location.County;
                     locationInfo.State = location.State;
-                    locationInfo.PostalCode = location.PostalCode;
-                    locationInfo.Country = location.Country;
+                    locationInfo.PostalCode = location.PostalCode.Left( 5 );
                     if ( location.GeoPoint != null )
                     {
-                        locationInfo.Point = new MapCoordinate( location.GeoPoint.Latitude, location.GeoPoint.Longitude );
-                        locationInfo.Point.Latitude = locationInfo.Point.Latitude != null ? Convert.ToDouble( locationInfo.Point.Latitude.Value.ToString( "#.###" ) ) : ( double? ) null;
-                        locationInfo.Point.Longitude = locationInfo.Point.Longitude != null ? Convert.ToDouble( locationInfo.Point.Longitude.Value.ToString( "#.###" ) ) : ( double? ) null;
+                        locationInfo.Point = new MapCoordinate( RoundCoordinate( location.GeoPoint.Latitude ), RoundCoordinate( location.GeoPoint.Longitude ) );
                     }
 
                     groupInfoMeetingLocations.Add( locationInfo );
@@ -1526,9 +1551,6 @@ namespace com.razayya.GroupFinder.Controllers
                     groupMemberInfo.FirstName = groupMemberPerson.FirstName;
                     groupMemberInfo.NickName = groupMemberPerson.NickName;
                     groupMemberInfo.LastName = groupMemberPerson.LastName;
-                    groupMemberInfo.Email = groupMemberPerson.Email;
-                    groupMemberInfo.Role = member.GroupRole.Name;
-                    groupMemberInfo.RoleId = member.GroupRoleId;
                     groupInfoGroupLeaders.Add( groupMemberInfo );
                 }
             }
@@ -1548,11 +1570,17 @@ namespace com.razayya.GroupFinder.Controllers
         {
 
             var groupInfoAttributeValues = new Dictionary<string, AttributeValueInformation>();
+            var groupEntityTypeId = EntityTypeCache.GetId( typeof( Group ) );
             foreach ( var requestedAttribute in requestedAttributeList )
             {
                 if ( attributeCacheList.ContainsKey( requestedAttribute.Key ) )
                 {
                     var attributeCache = attributeCacheList[requestedAttribute.Key];
+                    if ( attributeCache.EntityTypeId != groupEntityTypeId || !ApprovedAttributeKeys.Contains( attributeCache.Key ) )
+                    {
+                        continue;
+                    }
+
                     var field = attributeCache.FieldType.Field;
 
                     var attributeValue = new AttributeValueInformation();
@@ -1808,13 +1836,20 @@ namespace com.razayya.GroupFinder.Controllers
                     var coordinates = locationService.GetMapCoordinateFromPostalCode( qryOptions.Zipcode );
                     if ( coordinates.Latitude.HasValue && coordinates.Longitude.HasValue )
                     {
-                        var location = new Location();
-                        location.SetLocationPointFromLatLong( coordinates.Latitude.Value, coordinates.Longitude.Value );
+                        // Measured from the rounded point, not the real one (8768): the caller picks the ZIP code
+                        // and the distance, so repeated searches could otherwise narrow down a home.
+                        var nearbyGroupIds = qry
+                            .SelectMany( g => g.GroupLocations
+                                .Where( l => l.Location.GeoPoint != null )
+                                .Select( l => new { GroupId = g.Id, l.Location.GeoPoint.Latitude, l.Location.GeoPoint.Longitude } ) )
+                            .ToList()
+                            .Where( l => l.Latitude.HasValue && l.Longitude.HasValue
+                                && MilesBetween( coordinates.Latitude.Value, coordinates.Longitude.Value, RoundCoordinate( l.Latitude ).Value, RoundCoordinate( l.Longitude ).Value ) <= qryOptions.milesFrom )
+                            .Select( l => l.GroupId )
+                            .Distinct()
+                            .ToList();
 
-                        double metersFrom = qryOptions.milesFrom * Location.MetersPerMile;
-
-                        qry = qry.Where( g => g.GroupLocations.Any( l => l.Location.GeoPoint.Distance( location.GeoPoint ) <= metersFrom ) );
-
+                        qry = qry.Where( g => nearbyGroupIds.Contains( g.Id ) );
                     }
                 }
                 catch ( Exception ex)
@@ -1856,16 +1891,40 @@ namespace com.razayya.GroupFinder.Controllers
         public double milesFrom = 5;
         public bool ShowPrivateGroups { get; set; } = false;
         public bool ShowInactiveGroups { get; set; } = false;
-        public string OptionalFilterAttributeKey { get; set; } = "";
+        // 8768: these keys come from the query string, so any key that is not approved is ignored.
+        public string OptionalFilterAttributeKey
+        {
+            get => _optionalFilterAttributeKey;
+            set => _optionalFilterAttributeKey = ApprovedKeyOrDefault( value, "" );
+        }
+        private string _optionalFilterAttributeKey = "";
+
         public string OptionalFilterIds { get; set; } = "";
-        public string SecondaryCategoryAttributeKey { get; set; } = "";
+        public string SecondaryCategoryAttributeKey
+        {
+            get => _secondaryCategoryAttributeKey;
+            set => _secondaryCategoryAttributeKey = ApprovedKeyOrDefault( value, "" );
+        }
+        private string _secondaryCategoryAttributeKey = "";
+
         public string SecondaryCategoryFilterIds { get; set; } = "";
         public bool IncludeGroupsWithoutCampus { get; set; } = false;
         public bool LimitByCapacity { get; set; } = false;
         public bool IncludePendingMembersInGroupCapacity { get; set; } = false;
         public bool CalculateCapacityByPerson { get; set; } = false;
         public bool IncludeGroupsWithoutCapacity { get; set; } = false;
-        public string CategoryKey { get; set; } = "Category";
+        public string CategoryKey
+        {
+            get => _categoryKey;
+            set => _categoryKey = ApprovedKeyOrDefault( value, "Category" );
+        }
+        private string _categoryKey = "Category";
+
+        private static string ApprovedKeyOrDefault( string key, string defaultKey )
+        {
+            return key != null && RazayyaGroupFinderController.ApprovedFilterKeys.Contains( key ) ? key : defaultKey;
+        }
+
         public bool SkipLeaders { get; set; } = false;
         public bool SkipMeetingLocations { get; set; } = false;
         public bool SkipGroupMemberCount { get; set; } = false;
@@ -2127,21 +2186,6 @@ namespace com.razayya.GroupFinder.Controllers
         /// </summary>
         /// <value>The last name.</value>
         public string LastName { get; set; }
-        /// <summary>
-        /// Gets or sets the email.
-        /// </summary>
-        /// <value>The email.</value>
-        public string Email { get; set; }
-        /// <summary>
-        /// Gets or sets the role.
-        /// </summary>
-        /// <value>The role.</value>
-        public string Role { get; set; }
-        /// <summary>
-        /// Gets or sets the role identifier.
-        /// </summary>
-        /// <value>The role identifier.</value>
-        public int? RoleId { get; set; }
     }
 
     /// <summary>
@@ -2150,47 +2194,15 @@ namespace com.razayya.GroupFinder.Controllers
     public class LocationInformation
     {
         /// <summary>
-        /// Gets or sets the location identifier.
-        /// </summary>
-        /// <value>The location identifier.</value>
-        public int LocationId { get; set; }
-
-        /// <summary>
-        /// Gets or sets the name.
-        /// </summary>
-        /// <value>The name.</value>
-        public string Name { get; set; }
-
-        /// <summary>
-        /// Gets or sets the street1.
-        /// </summary>
-        /// <value>The street1.</value>
-        public string Street1 { get; set; }
-        /// <summary>
-        /// Gets or sets the street2.
-        /// </summary>
-        /// <value>The street2.</value>
-        public string Street2 { get; set; }
-        /// <summary>
         /// Gets or sets the city.
         /// </summary>
         /// <value>The city.</value>
         public string City { get; set; }
         /// <summary>
-        /// Gets or sets the county.
-        /// </summary>
-        /// <value>The county.</value>
-        public string County { get; set; }
-        /// <summary>
         /// Gets or sets the state.
         /// </summary>
         /// <value>The state.</value>
         public string State { get; set; }
-        /// <summary>
-        /// Gets or sets the country.
-        /// </summary>
-        /// <value>The country.</value>
-        public string Country { get; set; }
         /// <summary>
         /// Gets or sets the postal code.
         /// </summary>
