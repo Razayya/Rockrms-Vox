@@ -37,7 +37,7 @@ namespace com.razayya.ProjectManagement.Jobs
                     sb.AppendLine( $"Security refreshed: {refreshed.Count:N0} ({FormatIds( refreshed )})" );
                 }
 
-                Result = sb.Length > 0 ? sb.ToString().Trim() : "Every locked project is up to date.";
+                Result = sb.Length > 0 ? sb.ToString().Trim() : "Every project lock and file lock is up to date.";
             }
         }
 

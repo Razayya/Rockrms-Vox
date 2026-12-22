@@ -16,7 +16,8 @@ namespace com.razayya.ProjectManagement.Services
     /// The rules themselves are worked out by the stored procedure, so the import script and
     /// this code always write the same lock. Rock keeps security in a cache that it only
     /// refreshes when told to, so every change here is followed by a refresh of that project.
-    /// Files attached to a locked project are limited to the same people.
+    /// Files attached to a locked project are limited to the same people. While Lock All Project
+    /// Files is on, files on every other project are limited to the people who can view it.
     /// </summary>
     public class ProjectLockService
     {

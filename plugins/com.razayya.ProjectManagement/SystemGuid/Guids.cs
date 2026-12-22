@@ -15,6 +15,9 @@ namespace com.razayya.ProjectManagement.SystemGuid
     {
         /// <summary>Global attribute: the project types whose projects are locked to their own people.</summary>
         public const string LOCKED_PROJECT_TYPES = "C2A9E4D1-58B7-4F06-8C3E-0D7B19F6A254";
+
+        /// <summary>Global attribute: whether files on every project are limited to the people who can view it.</summary>
+        public const string LOCK_ALL_PROJECT_FILES = "7D3B5E82-46C1-4F9A-A05D-B8E21C674F39";
     }
 
     public static class AutomationTrigger
