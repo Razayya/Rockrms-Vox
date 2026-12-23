@@ -209,9 +209,10 @@ namespace com.razayya.GroupFinder.Controllers
                 }
             }
 
-            foreach ( var groupQryObject in qry.ToList() )
+            var groups = qry.ToList();
+            var groupDetails = LoadGroupDetails( rockContext, groups );
+            foreach ( var group in groups )
             {
-                var group = groupQryObject;
                 var matchingQry = sortingTableList.Where( s => s.GroupId == group.Id ).FirstOrDefault();
 
                 var groupInfo = new GroupInformation();
@@ -220,7 +221,7 @@ namespace com.razayya.GroupFinder.Controllers
                 groupInfo.GroupTypeId = group.GroupTypeId;
                 groupInfo.GroupTypeSortOrder = matchingQry != null ? matchingQry.SortOrder : 0;
                 groupInfo.CampusId = group.CampusId;
-                groupInfo.Campus = group.CampusId.HasValue ? group.Campus.Name : "";
+                groupInfo.Campus = group.CampusId.HasValue ? CampusCache.Get( group.CampusId.Value )?.Name : "";
                 groupInfo.Name = group.Name;
                 groupInfo.Capacity = group.GroupCapacity;
 
@@ -229,29 +230,27 @@ namespace com.razayya.GroupFinder.Controllers
 
                 if ( !qryOptions.SkipLeaders )
                 {
-                    groupInfo.GroupLeaders = GetGroupLeaders( group );
+                    groupInfo.GroupLeaders = GetGroupLeaders( groupDetails.Members[group.Id] );
                 }
 
                 if ( !qryOptions.SkipMeetingLocations )
                 {
-                    groupInfo.MeetingLocations = GetMeetingLocations( group );
+                    groupInfo.MeetingLocations = GetMeetingLocations( groupDetails.Locations[group.Id] );
                 }
 
                 if ( !qryOptions.SkipGroupMemberCount )
                 {
-                    groupInfo.GroupMemberCount = GetGroupMemberCount( qryOptions, group );
+                    groupInfo.GroupMemberCount = GetGroupMemberCount( qryOptions, groupDetails.Members[group.Id] );
                 }
 
                 if ( !qryOptions.SkipSchedule )
                 {
-                    BuildGroupSchedule( group, groupInfo );
+                    BuildGroupSchedule( groupDetails.GetSchedule( group ), groupInfo );
                 }
 
 
                 if ( !qryOptions.SkipLifeStage || !qryOptions.SkipCategories || requestedAttributeIdList.Any() )
                 {
-                    group.LoadAttributes();
-
                     if ( requestedAttributeIdList.Any() )
                     {
                         groupInfo.AttributeValues = GetRequestedAttributeValues( requestedAttributeIds, group, requestedAttributeList, attributeCacheList );
@@ -259,7 +258,7 @@ namespace com.razayya.GroupFinder.Controllers
 
                     if ( !qryOptions.SkipCategories )
                     {
-                        BuildCategories( definedValueService, qryOptions.CategoryKey, group, groupInfo );
+                        BuildCategories( qryOptions.CategoryKey, group, groupInfo );
                     }
 
                     if ( !qryOptions.SkipLifeStage )
@@ -640,32 +639,30 @@ namespace com.razayya.GroupFinder.Controllers
                 }
             }
 
-            var groupQryList = groupQry.ToList();
-            foreach ( var groupQryObject in groupQryList )
+            var groups = groupQry.ToList().Select( g => g.Group ).ToList();
+            var groupDetails = LoadGroupDetails( rockContext, groups );
+            foreach ( var group in groups )
             {
-                var group = groupQryObject.Group;
-                group.LoadAttributes();
-
                 var groupInfo = new GroupInformation();
                 groupInfo.Id = group.Id;
                 groupInfo.Guid = group.Guid;
                 groupInfo.GroupTypeId = group.GroupTypeId;
                 groupInfo.CampusId = group.CampusId;
-                groupInfo.Campus = group.CampusId.HasValue ? group.Campus.Name : "";
+                groupInfo.Campus = group.CampusId.HasValue ? CampusCache.Get( group.CampusId.Value )?.Name : "";
                 groupInfo.Name = group.Name;
                 groupInfo.Capacity = group.GroupCapacity;
 
                 groupInfo.Description = group.Description.Truncate( characterLimit );
                 groupInfo.Color = defaultColor;
 
-                groupInfo.GroupLeaders = GetGroupLeaders( group );
-                groupInfo.MeetingLocations = GetMeetingLocations( group );
-                groupInfo.GroupMemberCount = GetGroupMemberCount( qryOptions, group );
+                groupInfo.GroupLeaders = GetGroupLeaders( groupDetails.Members[group.Id] );
+                groupInfo.MeetingLocations = GetMeetingLocations( groupDetails.Locations[group.Id] );
+                groupInfo.GroupMemberCount = GetGroupMemberCount( qryOptions, groupDetails.Members[group.Id] );
                 groupInfo.AttributeValues = GetRequestedAttributeValues( requestedAttributeIds, group, requestedAttributeList, attributeCacheList );
                 groupInfo.LifeStage = GetGroupLifeStage( group );
 
-                BuildGroupSchedule( group, groupInfo );
-                BuildCategories( definedValueService, qryOptions.CategoryKey, group, groupInfo );
+                BuildGroupSchedule( groupDetails.GetSchedule( group ), groupInfo );
+                BuildCategories( qryOptions.CategoryKey, group, groupInfo );
 
                 groupInfoList.Add( groupInfo );
             }
@@ -762,26 +759,26 @@ namespace com.razayya.GroupFinder.Controllers
                 }
             }
 
-            foreach ( var group in qry.ToList() )
+            var groups = qry.ToList();
+            var groupDetails = LoadGroupDetails( rockContext, groups );
+            foreach ( var group in groups )
             {
-                group.LoadAttributes();
-
                 var groupInfo = new GroupInformation();
                 groupInfo.Id = group.Id;
                 groupInfo.Guid = group.Guid;
                 groupInfo.GroupTypeId = group.GroupTypeId;
                 groupInfo.CampusId = group.CampusId;
-                groupInfo.Campus = group.CampusId.HasValue ? group.Campus.Name : "";
+                groupInfo.Campus = group.CampusId.HasValue ? CampusCache.Get( group.CampusId.Value )?.Name : "";
                 groupInfo.Name = group.Name;
                 groupInfo.Description = group.Description;
                 groupInfo.Capacity = group.GroupCapacity;
 
-                groupInfo.GroupLeaders = GetGroupLeaders( group );
-                groupInfo.MeetingLocations = GetMeetingLocations( group );
-                groupInfo.GroupMemberCount = GetGroupMemberCount( qryOptions, group );
+                groupInfo.GroupLeaders = GetGroupLeaders( groupDetails.Members[group.Id] );
+                groupInfo.MeetingLocations = GetMeetingLocations( groupDetails.Locations[group.Id] );
+                groupInfo.GroupMemberCount = GetGroupMemberCount( qryOptions, groupDetails.Members[group.Id] );
                 groupInfo.AttributeValues = GetRequestedAttributeValues( requestedAttributeIds, group, requestedAttributeList, attributeCacheList );
 
-                BuildGroupSchedule( group, groupInfo );
+                BuildGroupSchedule( groupDetails.GetSchedule( group ), groupInfo );
 
                 groupInfoList.Add( groupInfo );
             }
@@ -927,7 +924,6 @@ namespace com.razayya.GroupFinder.Controllers
 
             var rockContext = new RockContext();
             var groupInfoList = new List<GroupInformation>();
-            var definedValueService = new DefinedValueService( rockContext );
             int entityTypeId = EntityTypeCache.GetId( typeof( Group ) ) ?? 0;
 
             var qryOptions = new GroupQueryOptions
@@ -997,30 +993,30 @@ namespace com.razayya.GroupFinder.Controllers
                 }
             }
 
-            foreach ( var group in groupQry.Select( g => g.Group ).ToList() )
+            var groups = groupQry.Select( g => g.Group ).ToList();
+            var groupDetails = LoadGroupDetails( rockContext, groups );
+            foreach ( var group in groups )
             {
-                group.LoadAttributes();
-
                 var groupInfo = new GroupInformation();
                 groupInfo.Id = group.Id;
                 groupInfo.Guid = group.Guid;
                 groupInfo.GroupTypeId = group.GroupTypeId;
                 groupInfo.CampusId = group.CampusId;
-                groupInfo.Campus = group.CampusId.HasValue ? group.Campus.Name : "";
+                groupInfo.Campus = group.CampusId.HasValue ? CampusCache.Get( group.CampusId.Value )?.Name : "";
                 groupInfo.Name = group.Name;
                 groupInfo.Capacity = group.GroupCapacity;
 
                 groupInfo.Description = group.Description.Truncate( characterLimit );
                 groupInfo.Color = defaultColor;
 
-                groupInfo.GroupLeaders = GetGroupLeaders( group );
-                groupInfo.MeetingLocations = GetMeetingLocations( group );
-                groupInfo.GroupMemberCount = GetGroupMemberCount( qryOptions, group );
+                groupInfo.GroupLeaders = GetGroupLeaders( groupDetails.Members[group.Id] );
+                groupInfo.MeetingLocations = GetMeetingLocations( groupDetails.Locations[group.Id] );
+                groupInfo.GroupMemberCount = GetGroupMemberCount( qryOptions, groupDetails.Members[group.Id] );
                 groupInfo.AttributeValues = GetRequestedAttributeValues( requestedAttributeIds, group, requestedAttributeList, attributeCacheList );
                 groupInfo.LifeStage = GetGroupLifeStage( group );
 
-                BuildGroupSchedule( group, groupInfo );
-                BuildCategories( definedValueService, qryOptions.CategoryKey, group, groupInfo );
+                BuildGroupSchedule( groupDetails.GetSchedule( group ), groupInfo );
+                BuildCategories( qryOptions.CategoryKey, group, groupInfo );
 
                 groupInfoList.Add( groupInfo );
             }
@@ -1149,6 +1145,105 @@ namespace com.razayya.GroupFinder.Controllers
         }
 
         /// <summary>
+        /// Loads what the results need about these groups in one query per kind of record (8768). The groups
+        /// are read without tracking, so reading group.Members or member.GroupRole in the loop instead costs a
+        /// database trip for every group and every member. Also loads the groups' attributes.
+        /// </summary>
+        /// <param name="rockContext">The rock context.</param>
+        /// <param name="groups">The groups on this page of results.</param>
+        private static GroupDetails LoadGroupDetails( RockContext rockContext, List<Group> groups )
+        {
+            var distinctGroups = groups.GroupBy( g => g.Id ).Select( g => g.First() ).ToList();
+            var groupIds = distinctGroups.Select( g => g.Id ).ToList();
+            var scheduleIds = distinctGroups.Where( g => g.ScheduleId.HasValue ).Select( g => g.ScheduleId.Value ).Distinct().ToList();
+
+            // The bulk loader cannot take the same group twice, so repeats share the first one's values.
+            distinctGroups.LoadAttributes( rockContext );
+            if ( distinctGroups.Count != groups.Count )
+            {
+                var loadedGroups = distinctGroups.ToDictionary( g => g.Id );
+                foreach ( var group in groups )
+                {
+                    group.Attributes = loadedGroups[group.Id].Attributes;
+                    group.AttributeValues = loadedGroups[group.Id].AttributeValues;
+                }
+            }
+
+            return new GroupDetails
+            {
+                // Archived members are left out; deceased members are not, as before.
+                Members = new GroupMemberService( rockContext ).Queryable( true ).AsNoTracking()
+                    .Where( m => groupIds.Contains( m.GroupId ) )
+                    .OrderBy( m => m.Id )
+                    .Select( m => new GroupMemberDetail
+                    {
+                        GroupId = m.GroupId,
+                        PersonId = m.PersonId,
+                        GroupMemberStatus = m.GroupMemberStatus,
+                        IsLeader = m.GroupRole.IsLeader,
+                        FirstName = m.Person.FirstName,
+                        NickName = m.Person.NickName,
+                        LastName = m.Person.LastName
+                    } )
+                    .ToList()
+                    .ToLookup( m => m.GroupId ),
+                Locations = new GroupLocationService( rockContext ).Queryable().AsNoTracking()
+                    .Where( l => groupIds.Contains( l.GroupId ) )
+                    .OrderBy( l => l.Id )
+                    .Select( l => new GroupLocationDetail
+                    {
+                        GroupId = l.GroupId,
+                        City = l.Location.City,
+                        State = l.Location.State,
+                        PostalCode = l.Location.PostalCode,
+                        HasGeoPoint = l.Location.GeoPoint != null,
+                        Latitude = l.Location.GeoPoint.Latitude,
+                        Longitude = l.Location.GeoPoint.Longitude
+                    } )
+                    .ToList()
+                    .ToLookup( l => l.GroupId ),
+                Schedules = new ScheduleService( rockContext ).Queryable().AsNoTracking()
+                    .Where( s => scheduleIds.Contains( s.Id ) )
+                    .ToList()
+                    .ToDictionary( s => s.Id )
+            };
+        }
+
+        private class GroupDetails
+        {
+            public ILookup<int, GroupMemberDetail> Members { get; set; }
+            public ILookup<int, GroupLocationDetail> Locations { get; set; }
+            public Dictionary<int, Schedule> Schedules { get; set; }
+
+            public Schedule GetSchedule( Group group )
+            {
+                return group.ScheduleId.HasValue ? Schedules.GetValueOrNull( group.ScheduleId.Value ) : null;
+            }
+        }
+
+        private class GroupMemberDetail
+        {
+            public int GroupId { get; set; }
+            public int PersonId { get; set; }
+            public GroupMemberStatus GroupMemberStatus { get; set; }
+            public bool IsLeader { get; set; }
+            public string FirstName { get; set; }
+            public string NickName { get; set; }
+            public string LastName { get; set; }
+        }
+
+        private class GroupLocationDetail
+        {
+            public int GroupId { get; set; }
+            public string City { get; set; }
+            public string State { get; set; }
+            public string PostalCode { get; set; }
+            public bool HasGeoPoint { get; set; }
+            public double? Latitude { get; set; }
+            public double? Longitude { get; set; }
+        }
+
+        /// <summary>
         /// Gets the attribute information.
         /// </summary>
         /// <param name="currentPerson">The current person.</param>
@@ -1237,24 +1332,23 @@ namespace com.razayya.GroupFinder.Controllers
         /// <summary>
         /// Builds the categories.
         /// </summary>
-        /// <param name="definedValueService">The defined value service.</param>
         /// <param name="categoryKey">The category key.</param>
         /// <param name="group">The group.</param>
         /// <param name="groupInfo">The group information.</param>
-        private static void BuildCategories( DefinedValueService definedValueService, string categoryKey, Group group, GroupInformation groupInfo )
+        private static void BuildCategories( string categoryKey, Group group, GroupInformation groupInfo )
         {
             var categoryGuids = group.GetAttributeValue( categoryKey ).SplitDelimitedValues().AsGuidList();
             if ( categoryGuids.Any() )
             {
-                var categories = definedValueService.GetByGuids( categoryGuids );
+                var categories = categoryGuids.Distinct().Select( g => DefinedValueCache.Get( g ) ).Where( c => c != null ).OrderBy( c => c.Order ).ThenBy( c => c.Id ).ToList();
                 if ( categories.Any() )
                 {
-                    var primaryCategory = categories.OrderBy( c => c.Order ).First();
+                    var primaryCategory = categories.First();
                     groupInfo.Category = primaryCategory.Value;
                     groupInfo.Color = GetCategoryColor( primaryCategory );
 
                     List<CategoryColor> secondaryCategories = new List<CategoryColor>();
-                    foreach ( var category in categories.Where( c => c.Id != primaryCategory.Id ).OrderBy( c => c.Order ).ToList() )
+                    foreach ( var category in categories.Skip( 1 ) )
                     {
                         var secondaryCategory = new CategoryColor();
                         secondaryCategory.Category = category.Value;
@@ -1364,13 +1458,12 @@ namespace com.razayya.GroupFinder.Controllers
         /// <summary>
         /// Builds the group schedule.
         /// </summary>
-        /// <param name="group">The group.</param>
+        /// <param name="schedule">The group's schedule.</param>
         /// <param name="groupInfo">The group information.</param>
-        private static void BuildGroupSchedule( Group group, GroupInformation groupInfo )
+        private static void BuildGroupSchedule( Schedule schedule, GroupInformation groupInfo )
         {
-            if ( group.Schedule != null )
+            if ( schedule != null )
             {
-                var schedule = group.Schedule;
                 groupInfo.Frequency = "Custom";
 
                 if ( schedule.WeeklyDayOfWeek.HasValue && schedule.WeeklyTimeOfDay.HasValue )
@@ -1476,15 +1569,14 @@ namespace com.razayya.GroupFinder.Controllers
         /// Gets the group member count.
         /// </summary>
         /// <param name="includePendingMembersInGroupCapacity">if set to <c>true</c> [include pending members in group capacity].</param>
-        /// <param name="group">The group.</param>
+        /// <param name="groupMembers">The group's members.</param>
         /// <returns>System.Int32.</returns>
-        private static int GetGroupMemberCount( GroupQueryOptions groupQueryOptions, Group group )
+        private static int GetGroupMemberCount( GroupQueryOptions groupQueryOptions, IEnumerable<GroupMemberDetail> groupMembers )
         {
             var groupInfoMemberCount = 0;
-            var groupMembers = group.Members.AsEnumerable();
             if ( groupQueryOptions.IncludePendingMembersInGroupCapacity )
             {
-                groupMembers = groupMembers.Where( gm => gm.GroupMemberStatus != GroupMemberStatus.Inactive && gm.IsArchived == false );
+                groupMembers = groupMembers.Where( gm => gm.GroupMemberStatus != GroupMemberStatus.Inactive );
             }
             else
             {
@@ -1506,28 +1598,24 @@ namespace com.razayya.GroupFinder.Controllers
         /// <summary>
         /// Gets the meeting locations.
         /// </summary>
-        /// <param name="group">The group.</param>
+        /// <param name="meetingLocations">The group's locations.</param>
         /// <returns>List&lt;LocationInformation&gt;.</returns>
-        private static List<LocationInformation> GetMeetingLocations( Group group )
+        private static List<LocationInformation> GetMeetingLocations( IEnumerable<GroupLocationDetail> meetingLocations )
         {
             var groupInfoMeetingLocations = new List<LocationInformation>();
-            foreach ( var meetingLocation in group.GroupLocations )
+            foreach ( var location in meetingLocations )
             {
+                // 8768: town, state and ZIP only. Many groups meet in homes, and these results are public.
                 var locationInfo = new LocationInformation();
-                var location = meetingLocation.Location;
-                if ( location != null )
+                locationInfo.City = location.City;
+                locationInfo.State = location.State;
+                locationInfo.PostalCode = location.PostalCode.Left( 5 );
+                if ( location.HasGeoPoint )
                 {
-                    // 8768: town, state and ZIP only. Many groups meet in homes, and these results are public.
-                    locationInfo.City = location.City;
-                    locationInfo.State = location.State;
-                    locationInfo.PostalCode = location.PostalCode.Left( 5 );
-                    if ( location.GeoPoint != null )
-                    {
-                        locationInfo.Point = new MapCoordinate( RoundCoordinate( location.GeoPoint.Latitude ), RoundCoordinate( location.GeoPoint.Longitude ) );
-                    }
-
-                    groupInfoMeetingLocations.Add( locationInfo );
+                    locationInfo.Point = new MapCoordinate( RoundCoordinate( location.Latitude ), RoundCoordinate( location.Longitude ) );
                 }
+
+                groupInfoMeetingLocations.Add( locationInfo );
             }
 
             return groupInfoMeetingLocations;
@@ -1536,23 +1624,18 @@ namespace com.razayya.GroupFinder.Controllers
         /// <summary>
         /// Gets the group leaders.
         /// </summary>
-        /// <param name="group">The group.</param>
+        /// <param name="groupMembers">The group's members.</param>
         /// <returns>List&lt;GroupMemberInformation&gt;.</returns>
-        private static List<GroupMemberInformation> GetGroupLeaders( Group group )
+        private static List<GroupMemberInformation> GetGroupLeaders( IEnumerable<GroupMemberDetail> groupMembers )
         {
             var groupInfoGroupLeaders = new List<GroupMemberInformation>();
-            foreach ( var member in group.Members )
+            foreach ( var member in groupMembers.Where( m => m.IsLeader ) )
             {
-                if ( member.GroupRole.IsLeader )
-                {
-                    var groupMemberInfo = new GroupMemberInformation();
-                    var groupMemberPerson = member.Person;
-
-                    groupMemberInfo.FirstName = groupMemberPerson.FirstName;
-                    groupMemberInfo.NickName = groupMemberPerson.NickName;
-                    groupMemberInfo.LastName = groupMemberPerson.LastName;
-                    groupInfoGroupLeaders.Add( groupMemberInfo );
-                }
+                var groupMemberInfo = new GroupMemberInformation();
+                groupMemberInfo.FirstName = member.FirstName;
+                groupMemberInfo.NickName = member.NickName;
+                groupMemberInfo.LastName = member.LastName;
+                groupInfoGroupLeaders.Add( groupMemberInfo );
             }
 
             return groupInfoGroupLeaders;
@@ -1603,9 +1686,8 @@ namespace com.razayya.GroupFinder.Controllers
         /// </summary>
         /// <param name="category">The category.</param>
         /// <returns>System.String.</returns>
-        private static string GetCategoryColor( DefinedValue category )
+        private static string GetCategoryColor( DefinedValueCache category )
         {
-            category.LoadAttributes();
             var rawValue = category.GetAttributeValue( "Color" );
             var colorString = string.Empty;
             if ( rawValue.IsNotNullOrWhiteSpace() )
